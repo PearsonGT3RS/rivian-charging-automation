@@ -324,8 +324,9 @@ def run_charging_automation():
             for vehicle, name in [(rivian, 'Rivian'), (tesla, 'Tesla')]:
                 connected = rivian_connected if vehicle is rivian else tesla_connected
                 if not connected:
+                    logger.info('%s: not connected; skipping night charge.', name)
                     continue
-                
+
                 # Fetch the SOC for whichever vehicle is currently looping.
                 # Do NOT default to 0 on a None/0 read: that would look like
                 # an empty battery and start a night charge on a car that is
@@ -371,6 +372,12 @@ def run_charging_automation():
                     is_currently_charging = vehicle.is_charging()
                 except Exception:
                     is_currently_charging = False
+
+                logger.info(
+                    '%s: night check — SOC=%s%% limit=%d%% charging=%s',
+                    name, round(soc) if soc is not None else 'unknown',
+                    charging_limit, is_currently_charging,
+                )
 
                 # Explicit safety check: if the vehicle is charging and is
                 # already at/above the night limit, stop it regardless of the

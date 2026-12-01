@@ -185,6 +185,15 @@ class RivianAPI:
     def get_battery_level(self):
         return self.battery_level
 
+    def get_cached_battery_level(self):
+        """Return the last-known battery level.
+
+        RivianAPI does not persist a cache across cycles (unlike TeslaAPI),
+        so this returns whatever the most recent init_vehicle_info() read.
+        Returns None if no read has succeeded yet.
+        """
+        return self.battery_level
+
     def get_current_schedules(self):
         request = {
             "operationName": "GetChargingSchedule",

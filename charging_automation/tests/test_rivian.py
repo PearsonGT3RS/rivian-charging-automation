@@ -174,6 +174,14 @@ class TestRivianUnit(unittest.TestCase):
         self.api.battery_level = 55
         self.assertEqual(self.api.get_battery_level(), 55)
 
+    def test_get_cached_battery_level(self):
+        self.api.battery_level = 55
+        self.assertEqual(self.api.get_cached_battery_level(), 55)
+
+    def test_get_cached_battery_level_none_when_unread(self):
+        self.api.battery_level = None
+        self.assertIsNone(self.api.get_cached_battery_level())
+
     # ----------------------------------------------------------- schedules
 
     @mock.patch.object(RivianAPI, 'set_charging_schedule')

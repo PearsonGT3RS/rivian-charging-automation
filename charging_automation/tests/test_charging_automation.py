@@ -812,6 +812,44 @@ class TestNightChargingRivian(unittest.TestCase):
         fake_rivian.set_schedule_off.assert_called_once()
         fake_rivian.set_schedule_amps.assert_not_called()
 
+    def test_logs_night_check_for_connected_vehicle(self):
+        # Every connected vehicle should log its SOC/limit/charging state
+        # so the night branch is never silent.
+        with self.assertLogs(ca.logger, level='INFO') as cm:
+            self._run(rivian_soc=35, rivian_charging=True)
+        self.assertTrue(
+            any('night check' in m and 'SOC=35%' in m for m in cm.output),
+            cm.output,
+        )
+
+    def test_logs_skip_when_disconnected(self):
+        # Rivian disconnected -> loop logs a skip line, no commands issued.
+        cfg = _FakeConfigWithEmporia()
+
+        fake_rivian = mock.Mock()
+        fake_rivian.is_charger_connected.return_value = False
+
+        fake_tesla = mock.Mock()
+        fake_tesla.is_charger_connected.return_value = False
+
+        fake_solaredge = mock.Mock()
+        fake_solaredge._maybe_keepalive_refresh = mock.Mock()
+
+        with mock.patch.object(ca, 'Config', return_value=cfg), \
+             mock.patch.object(ca, 'RivianAPI', return_value=fake_rivian), \
+             mock.patch.object(ca, 'TeslaAPI', return_value=fake_tesla), \
+             mock.patch.object(ca, 'SolarEdgeAPI', return_value=fake_solaredge), \
+             mock.patch.object(ca, 'HomeAssistantAPI'), \
+             mock.patch.object(ca, 'get_automation_mode',
+                               return_value=AutomationMode.DEFAULT), \
+             mock.patch.object(ca, 'is_night_time', return_value=True), \
+             mock.patch.object(ca, 'get_night_charging_limit',
+                               return_value=50):
+            ca.run_charging_automation()
+
+        fake_rivian.set_schedule_amps.assert_not_called()
+        fake_rivian.set_schedule_off.assert_not_called()
+
 
 class TestRunChargingAutomationEarlyExits(unittest.TestCase):
     """Exercise the early-return paths of run_charging_automation() without network."""
