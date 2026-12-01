@@ -365,15 +365,59 @@ class RivianAPI:
             logger.info('  %s(%s)', f['name'],
                         ', '.join(a['name'] for a in f.get('args') or []))
 
+    def _try_stop_candidate(self, endpoint_attr, operation_name, query, variables_fn):
+        """POST one candidate stop mutation. Returns True if the API accepted it."""
+        url = getattr(self, endpoint_attr)
+        headers = {
+            'a-sess': self.app_session_token,
+            'u-sess': self.user_session_token,
+            'csrf-token': self.csrf_token,
+            'apollographql-client-name': 'com.rivian.android.consumer'
+        }
+        request = {
+            'operationName': operation_name,
+            'variables': variables_fn(self.vehicle_id),
+            'query': query,
+        }
+        try:
+            response = requests.post(url, headers=headers, json=request)
+        except requests.RequestException as e:
+            logger.info('Stop candidate %s/%s failed: %s',
+                        endpoint_attr, operation_name, e)
+            return False
+        if response.status_code != 200:
+            logger.info('Stop candidate %s/%s rejected: status=%s',
+                        endpoint_attr, operation_name, response.status_code)
+            return False
+        try:
+            payload = response.json()
+        except ValueError:
+            logger.info('Stop candidate %s/%s returned non-JSON body',
+                        endpoint_attr, operation_name)
+            return False
+        if payload.get('errors'):
+            logger.info('Stop candidate %s/%s errors: %s',
+                        endpoint_attr, operation_name, payload['errors'])
+            return False
+        logger.info('Stop candidate %s/%s accepted', endpoint_attr, operation_name)
+        return True
+
     def charge_stop(self):
         """Stop an in-progress Rivian charging session.
 
         The charging schedule only governs *future* scheduled charging; it does
         NOT terminate a session that is already running (setting amperage=0 on
-        the schedule leaves the car drawing full power). Until the correct
-        stop mutation is confirmed, we force the schedule off, which is the
-        best available lever.
+        the schedule leaves the car drawing full power). The Rivian API is
+        undocumented and disables GraphQL introspection in production, so we
+        try each candidate stop mutation in turn and log which one the API
+        accepts. If none succeed, we fall back to forcing the schedule off.
         """
         logger.info('Stopping Rivian charging session (vehicle_id=%s)', self.vehicle_id)
+
+        for endpoint_attr, operation_name, query, variables_fn in self._STOP_CANDIDATES:
+            if self._try_stop_candidate(endpoint_attr, operation_name, query, variables_fn):
+                return True
+
+        logger.info('No stop mutation accepted; forcing schedule off as fallback')
         self.set_schedule_off(force=True)
         return False

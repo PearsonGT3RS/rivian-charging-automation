@@ -236,7 +236,23 @@ class TestRivianUnit(unittest.TestCase):
     # -------------------------------------------------------- charge_stop
 
     @mock.patch('RivianAPI.requests.post')
-    def test_charge_stop_introspects_and_forces_schedule_off(self, mock_post):
+    def test_charge_stop_returns_true_when_candidate_accepted(self, mock_post):
+        # First candidate (SetChargingSession on CHARGING_URL) succeeds.
+        mock_post.return_value = _Resp(200, {'data': {'setChargingSession': {
+            'success': True,
+        }}})
+        self.api.vehicle_id = 'veh-1'
+        self.assertTrue(self.api.charge_stop())
+
+        # Only one POST: the first candidate. No schedule fallback.
+        self.assertEqual(mock_post.call_count, 1)
+        call = mock_post.call_args_list[0]
+        self.assertEqual(call.args[0], RivianAPI.CHARGING_URL)
+        self.assertEqual(call.kwargs['json']['operationName'], 'SetChargingSession')
+
+    @mock.patch('RivianAPI.requests.post')
+    def test_charge_stop_tries_candidates_in_order(self, mock_post):
+        # All candidates rejected (400), then schedule fallback succeeds.
         existing = {
             'startTime': 0,
             'duration': 1440,
@@ -247,16 +263,11 @@ class TestRivianUnit(unittest.TestCase):
             'amperage': 0,
         }
         mock_post.side_effect = [
-            # introspection GATEWAY_URL
-            _Resp(200, {'data': {'__schema': {'mutationType': {'fields': [
-                {'name': 'setChargingSchedules', 'args': []},
-                {'name': 'lockVehicle', 'args': []},
-            ]}}}}),
-            # introspection CHARGING_URL
-            _Resp(200, {'data': {'__schema': {'mutationType': {'fields': [
-                {'name': 'startChargingSession', 'args': []},
-            ]}}}}),
-            # getVehicle (schedule fetch)
+            _Resp(400, {}, text='rejected'),  # candidate 1
+            _Resp(400, {}, text='rejected'),  # candidate 2
+            _Resp(400, {}, text='rejected'),  # candidate 3
+            _Resp(400, {}, text='rejected'),  # candidate 4
+            # getVehicle (schedule fetch for fallback)
             _Resp(200, {'data': {'getVehicle': {
                 'chargingSchedules': [existing],
             }}}),
@@ -266,9 +277,14 @@ class TestRivianUnit(unittest.TestCase):
         self.api.vehicle_id = 'veh-1'
         self.assertFalse(self.api.charge_stop())
 
-        # First two calls are introspection queries.
-        self.assertIn('__schema', mock_post.call_args_list[0].kwargs['json']['query'])
-        self.assertIn('__schema', mock_post.call_args_list[1].kwargs['json']['query'])
+        # Four candidate attempts, then getVehicle, then setChargingSchedules.
+        self.assertEqual(mock_post.call_count, 6)
+        op_names = [c.kwargs['json']['operationName']
+                    for c in mock_post.call_args_list[:4]]
+        self.assertEqual(op_names, [
+            'SetChargingSession', 'SetVehicleCharging',
+            'StopCharging', 'StopCharging',
+        ])
 
         # Last call: forced schedule-off on the gateway.
         last = mock_post.call_args_list[-1]
@@ -277,6 +293,21 @@ class TestRivianUnit(unittest.TestCase):
         schedule = last.kwargs['json']['variables']['chargingSchedules'][0]
         self.assertTrue(schedule['enabled'])
         self.assertEqual(schedule['amperage'], 0)
+
+    @mock.patch('RivianAPI.requests.post')
+    def test_charge_stop_graphql_errors_treated_as_rejection(self, mock_post):
+        # Candidate returns 200 but with GraphQL errors -> rejected, try next.
+        mock_post.side_effect = [
+            _Resp(200, {'errors': [{'message': 'unknown field'}]}),
+            _Resp(200, {'data': {'setVehicleCharging': {'success': True}}}),
+        ]
+        self.api.vehicle_id = 'veh-1'
+        self.assertTrue(self.api.charge_stop())
+        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(
+            mock_post.call_args_list[1].kwargs['json']['operationName'],
+            'SetVehicleCharging',
+        )
 
     @mock.patch('RivianAPI.requests.post')
     def test_charge_stop_http_error_does_not_raise(self, mock_post):
