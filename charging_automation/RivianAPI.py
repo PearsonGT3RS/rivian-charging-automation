@@ -370,15 +370,10 @@ class RivianAPI:
 
         The charging schedule only governs *future* scheduled charging; it does
         NOT terminate a session that is already running (setting amperage=0 on
-        the schedule leaves the car drawing full power). The Rivian API is
-        undocumented, so we introspect the schema to discover the correct
-        mutation, then fall back to forcing the schedule off.
+        the schedule leaves the car drawing full power). Until the correct
+        stop mutation is confirmed, we force the schedule off, which is the
+        best available lever.
         """
         logger.info('Stopping Rivian charging session (vehicle_id=%s)', self.vehicle_id)
-
-        self._introspect_mutations(self.GATEWAY_URL, 'GATEWAY_URL')
-        self._introspect_mutations(self.CHARGING_URL, 'CHARGING_URL')
-
-        # Also disable the schedule so the car doesn't restart on its own.
         self.set_schedule_off(force=True)
         return False

@@ -787,6 +787,17 @@ class TestNightChargingRivian(unittest.TestCase):
         fake_rivian.set_schedule_amps.assert_called_once()
         fake_rivian.set_schedule_off.assert_not_called()
 
+    def test_logs_continuing_when_already_charging_below_limit(self):
+        # Rivian at 35%, already charging -> no command, but log "Continuing".
+        with self.assertLogs(ca.logger, level='INFO') as cm:
+            fake_rivian = self._run(rivian_soc=35, rivian_charging=True)
+        fake_rivian.set_schedule_amps.assert_not_called()
+        fake_rivian.set_schedule_off.assert_not_called()
+        self.assertTrue(
+            any('Continuing night charge' in m for m in cm.output),
+            cm.output,
+        )
+
     def test_does_not_start_when_soc_unavailable(self):
         # SOC read returns None and no cache -> skip, do not start a charge.
         fake_rivian = self._run(rivian_soc=None, rivian_charging=False,

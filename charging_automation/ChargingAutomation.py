@@ -393,6 +393,8 @@ def run_charging_automation():
                             vehicle.set_charging_amps(vehicle.AMPS_MAX)
                         else:
                             vehicle.set_schedule_amps(vehicle.AMPS_MAX) # Use Schedule Amps for Rivian
+                    else:
+                        logger.info('%s: below limit (%d%% < %d%%) and already charging. Continuing night charge.', name, round(soc), charging_limit)
                 else:
                     if is_currently_charging:
                         logger.info('%s: at limit (%d%%). Stopping night charge.', name, round(soc))
